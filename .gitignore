@@ -1,5 +1,6 @@
 ﻿bin/
 obj/
+installer/Output/
 .vs/
 *.user
 *.suo

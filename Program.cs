@@ -154,9 +154,69 @@ internal static class Program
     // used to allow “real exit”
     private static bool AllowExit = false;
 
+    // HARD SINGLE-INSTANCE: kill any existing ECARSWatcher processes before starting.
+    // This is intentionally aggressive to prevent double-tray / double-timer chaos.
+    private static void KillOtherInstances()
+    {
+        try
+        {
+            var current = Process.GetCurrentProcess();
+            var others = Process.GetProcessesByName(current.ProcessName)
+                .Where(p => p.Id != current.Id)
+                .ToList();
+
+            foreach (var p in others)
+            {
+                try
+                {
+                    // Attempt graceful shutdown first if it has a window.
+                    if (p.MainWindowHandle != IntPtr.Zero)
+                    {
+                        p.CloseMainWindow();
+                    }
+                }
+                catch { }
+            }
+
+            // Give them a moment to exit cleanly.
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 1200)
+            {
+                bool anyAlive = false;
+                foreach (var p in others)
+                {
+                    try
+                    {
+                        if (!p.HasExited) { anyAlive = true; }
+                    }
+                    catch { }
+                }
+                if (!anyAlive) break;
+                Thread.Sleep(100);
+            }
+
+            // Force kill anything still alive.
+            foreach (var p in others)
+            {
+                try
+                {
+                    if (!p.HasExited)
+                    {
+                        p.Kill(entireProcessTree: true);
+                    }
+                }
+                catch { }
+            }
+        }
+        catch { }
+    }
+
     [STAThread]
     public static void Main()
     {
+        // Ensure we don't have multiple watcher instances fighting each other.
+        KillOtherInstances();
+
         // -------------------------
         // SINGLE INSTANCE
         // -------------------------
@@ -165,7 +225,6 @@ internal static class Program
         if (!createdNew)
         {
             // already running — try to bring it forward
-            TryBringExistingToFront();
             return;
         }
 
